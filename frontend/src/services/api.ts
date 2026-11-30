@@ -1,6 +1,12 @@
 import axios from 'axios';
 
-export const API_BASE_URL = '/api/v1';
+// Base URL configuration:
+// - In production on Vercel: set VITE_API_URL in Vercel environment variables (e.g. https://legal-ai-backend.onrender.com)
+// - In local development: defaults to '/api/v1' which is proxied by Vite to http://127.0.0.1:8001
+const envApiUrl = import.meta.env.VITE_API_URL;
+export const API_BASE_URL = envApiUrl 
+  ? `${envApiUrl.replace(/\/+$/, '')}/api/v1` 
+  : '/api/v1';
 
 const api = axios.create({
   baseURL: API_BASE_URL,

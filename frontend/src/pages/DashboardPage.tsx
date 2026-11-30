@@ -56,6 +56,25 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
+  const handleDownloadPdf = async (draftId: string, title: string) => {
+    try {
+      const res = await api.get(`/documents/drafts/${draftId}/download/pdf`, {
+        responseType: 'blob',
+      });
+      const blob = new Blob([res.data], { type: 'application/pdf' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `${title.replace(/\s+/g, '_')}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Download failed', err);
+    }
+  };
+
   const topicCategories = [
     { title: "Consumer Rights", statute: "Consumer Protection Act, 2019", desc: "Product defect, unfair trade practice, refund remedies, e-Daakhil filing." },
     { title: "Property and Rental Matters", statute: "Transfer of Property Act, 1882", desc: "Lease drafting, eviction notice, security deposits, 11-month agreements." },
@@ -261,15 +280,13 @@ export const DashboardPage: React.FC = () => {
                     </div>
                   </div>
                   <div className="flex items-center space-x-2">
-                    <a
-                      href={`/api/v1/documents/drafts/${d.id}/download/pdf`}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      onClick={() => handleDownloadPdf(d.id, d.title)}
                       className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-navy-700 text-slate-600 dark:text-slate-300 transition"
                       title="Download PDF"
                     >
                       <FileDown className="w-4 h-4" />
-                    </a>
+                    </button>
                     <Link
                       to={`/drafting?editId=${d.id}`}
                       className="text-xs font-semibold text-gold-600 dark:text-gold-400 hover:underline"

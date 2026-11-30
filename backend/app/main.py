@@ -15,6 +15,29 @@ async def lifespan(app: FastAPI):
     """Startup and shutdown lifecycle handler."""
     # Ensure database schema is ready
     Base.metadata.create_all(bind=engine)
+
+    # Automatic initial seed check for production / Render deployments
+    try:
+        from app.models import DocumentTemplate, User
+        from app.services.rag.vector_store import vector_store
+        db = SessionLocal()
+        try:
+            template_count = db.query(DocumentTemplate).count()
+            admin_user = db.query(User).filter(User.email == settings.FIRST_SUPERUSER_EMAIL).first()
+            if template_count == 0 or not admin_user or vector_store.get_chunk_count() == 0:
+                from scripts.ingest_corpus import (
+                    seed_admin_user, seed_document_templates,
+                    seed_legal_corpus_and_vector_store, seed_knowledge_graph
+                )
+                seed_admin_user(db)
+                seed_document_templates(db)
+                seed_legal_corpus_and_vector_store(db)
+                seed_knowledge_graph(db)
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"Startup initial seed check notice: {e}")
+
     yield
 
 
@@ -32,10 +55,13 @@ app = FastAPI(
     openapi_url="/openapi.json"
 )
 
-# CORS configuration
+# CORS configuration supporting localhost, Vercel deployments, and custom production domains
+cors_origins = settings.BACKEND_CORS_ORIGINS if isinstance(settings.BACKEND_CORS_ORIGINS, list) else [settings.BACKEND_CORS_ORIGINS]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.BACKEND_CORS_ORIGINS if isinstance(settings.BACKEND_CORS_ORIGINS, list) else ["*"],
+    allow_origins=cors_origins,
+    allow_origin_regex=r"https:\/\/.*\.vercel\.app|https:\/\/.*\.onrender\.com|http:\/\/localhost:\d+|http:\/\/127\.0\.0\.1:\d+",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
