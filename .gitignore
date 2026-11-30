@@ -47,10 +47,8 @@ frontend/.env.local
 *.sqlite
 *.sqlite3
 *.db
-backend/data/vector_store/
 backend/data/uploads/
-data/vector_store/
-data/uploads/
+/data/
 
 # IDE / Editor
 .vscode/

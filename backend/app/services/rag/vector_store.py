@@ -35,7 +35,7 @@ class LegalVectorStore:
         return cls._instance
 
     def _load_index(self):
-        """Load stored chunks from disk if available."""
+        """Load stored chunks from disk if available, or automatically bootstrap from corpus."""
         if os.path.exists(self.metadata_file):
             try:
                 with open(self.metadata_file, "r", encoding="utf-8") as f:
@@ -46,6 +46,62 @@ class LegalVectorStore:
             except Exception as e:
                 logger.error(f"Error loading vector index: {e}")
                 self.chunks = []
+
+        if not self.chunks:
+            logger.info("Vector store index not found or empty. Auto-bootstrapping from verified statutory corpus...")
+            self._bootstrap_from_corpus()
+
+    def _bootstrap_from_corpus(self):
+        """Automatically bootstrap vector index from legal_corpus JSON if index is missing."""
+        corpus_candidates = [
+            os.path.join(settings.BASE_DIR, "data", "legal_corpus", "indian_statutes.json"),
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "data", "legal_corpus", "indian_statutes.json")),
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data", "legal_corpus", "indian_statutes.json")),
+            os.path.join("backend", "data", "legal_corpus", "indian_statutes.json"),
+            os.path.join("data", "legal_corpus", "indian_statutes.json")
+        ]
+        
+        corpus_path = None
+        for path in corpus_candidates:
+            if os.path.exists(path):
+                corpus_path = path
+                break
+
+        if not corpus_path:
+            logger.warning("Statutory corpus file not found in any candidate locations.")
+            return
+
+        try:
+            with open(corpus_path, "r", encoding="utf-8") as f:
+                statutes = json.load(f)
+
+            chunks = []
+            for item in statutes:
+                doc_title = item.get("document_title", item.get("title", "Statutory Provision"))
+                statute_name = item.get("statute_name", item.get("statute", doc_title))
+                section = item.get("section", "")
+                amendment = item.get("amendment_status", "In force")
+                content = f"{doc_title} - {section}: {item['content']} (Status: {amendment})"
+
+                chunks.append({
+                    "id": item.get("id", f"{doc_title}-{section}"),
+                    "document_id": item.get("id", f"{doc_title}-{section}"),
+                    "title": doc_title,
+                    "statute": statute_name,
+                    "section": section,
+                    "content": content,
+                    "source_url": item.get("source_url", "https://www.indiacode.nic.in/"),
+                    "amendment_status": amendment,
+                    "effective_date": item.get("effective_date", "2024-07-01")
+                })
+
+            if chunks:
+                self.chunks = chunks
+                self._rebuild_matrix()
+                self._save_index()
+                logger.info(f"Auto-bootstrapped and indexed {len(self.chunks)} verified legal chunks into vector store.")
+        except Exception as e:
+            logger.error(f"Error bootstrapping vector index from corpus: {e}")
 
     def _save_index(self):
         """Persist chunks to disk."""

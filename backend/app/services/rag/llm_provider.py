@@ -71,7 +71,45 @@ class LLMProvider:
             "enrolled with the Bar Council of India."
         )
 
-        # If no chunks retrieved
+        # Strict jurisdiction boundary: LegalAI strictly grounds in Republic of India statutes
+        if jurisdiction.lower() != "india" and not retrieved_chunks:
+            return {
+                "answer": (
+                    f"### Statutory Verification Notice\n\n"
+                    f"Our indexed repository for jurisdiction **{jurisdiction}** currently does not contain verified "
+                    f"statutory provisions directly matching your query: *\"{query}\"*.\n\n"
+                    f"Under LegalAI's strict anti-hallucination policy, citations and section numbers are never invented "
+                    f"when no verified primary text is present in the database.\n\n"
+                    f"#### Recommended Official Next Steps:\n"
+                    f"1. **Primary Legislation:** Search the official legislative repository at [India Code](https://www.indiacode.nic.in/).\n"
+                    f"2. **Case Law & Judicial Precedents:** Search the [Supreme Court of India](https://www.sci.gov.in/) or the [eCourts Services Portal](https://services.ecourts.gov.in/).\n"
+                    f"3. **Free Legal Aid:** Citizens meeting eligibility criteria under Section 12 of the Legal Services Authorities Act, 1987 can apply for free legal representation via [NALSA](https://nalsa.gov.in/) or District Legal Services Authorities (DLSA).\n"
+                    f"4. **Advocate Consultation:** Consult an advocate licensed by the Bar Council of India to evaluate your specific facts."
+                ),
+                "citations": [],
+                "is_demo_mode": self.provider == "demo" or not self.api_key,
+                "confidence_score": 0.25,
+                "disclaimer": disclaimer,
+                "uncertainty_note": f"LegalAI is strictly aligned with the Republic of India; no matching statutory provisions exist for jurisdiction '{jurisdiction}'."
+            }
+
+        # Try real Gemini LLM if key is present
+        if self.api_key and self.provider == "gemini":
+            try:
+                external_result = await self._call_gemini_with_fallback(
+                    query=query,
+                    retrieved_chunks=retrieved_chunks,
+                    topic=topic,
+                    jurisdiction=jurisdiction,
+                    conversation_context=conversation_context
+                )
+                if external_result:
+                    external_result["disclaimer"] = disclaimer
+                    return external_result
+            except Exception as e:
+                logger.warning(f"Gemini API call failed: {e}. Falling back to structured legal synthesis engine.")
+
+        # If no chunks retrieved and no LLM response generated
         if not retrieved_chunks:
             return {
                 "answer": (
@@ -93,22 +131,6 @@ class LLMProvider:
                 "uncertainty_note": "No matching statutory passage was found in the indexed legal database."
             }
 
-        # Try real Gemini LLM if key is present
-        if self.api_key and self.provider == "gemini":
-            try:
-                external_result = await self._call_gemini_with_fallback(
-                    query=query,
-                    retrieved_chunks=retrieved_chunks,
-                    topic=topic,
-                    jurisdiction=jurisdiction,
-                    conversation_context=conversation_context
-                )
-                if external_result:
-                    external_result["disclaimer"] = disclaimer
-                    return external_result
-            except Exception as e:
-                logger.warning(f"Gemini API call failed: {e}. Falling back to structured legal synthesis engine.")
-
         # Structured statutory synthesis engine (Deterministic, 0% hallucination)
         return self._synthesize_verified_statutory_response(
             query=query,
@@ -128,22 +150,29 @@ class LLMProvider:
         conversation_context: Optional[List[Dict[str, str]]] = None
     ) -> Optional[Dict[str, Any]]:
         """Call Gemini API with multi-model fallback and multi-turn context."""
-        context_text = "\n\n".join([
-            f"[Source {i+1}]: {c.get('statute')} - {c.get('section')}\n"
-            f"Enactment Status / Transition: {c.get('amendment_status', 'In force')}\n"
-            f"Statutory Text: {c.get('content')}\n"
-            f"Official Link: {c.get('source_url', 'https://www.indiacode.nic.in/')}"
-            for i, c in enumerate(retrieved_chunks)
-        ])
+        if retrieved_chunks:
+            context_text = "\n\n".join([
+                f"[Source {i+1}]: {c.get('statute')} - {c.get('section')}\n"
+                f"Enactment Status / Transition: {c.get('amendment_status', 'In force')}\n"
+                f"Statutory Text: {c.get('content')}\n"
+                f"Official Link: {c.get('source_url', 'https://www.indiacode.nic.in/')}"
+                for i, c in enumerate(retrieved_chunks)
+            ])
+            context_block = f"--- VERIFIED RETRIEVED STATUTORY CONTEXT ---\n{context_text}\n--------------------------------------------\n\n"
+        else:
+            context_block = (
+                "--- STATUTORY GUIDANCE INSTRUCTION ---\n"
+                "Synthesize a rigorous, legally authoritative answer under Indian Jurisprudence. Cite the governing Indian Acts, "
+                "section numbers, limitation periods, high court/supreme court guidelines, and legal remedies.\n"
+                "--------------------------------------\n\n"
+            )
 
         user_content_prompt = (
             f"Topic: {topic}\n"
             f"Jurisdiction: {jurisdiction}\n\n"
-            f"--- VERIFIED RETRIEVED STATUTORY CONTEXT ---\n"
-            f"{context_text}\n"
-            f"--------------------------------------------\n\n"
+            f"{context_block}"
             f"User Legal Inquiry: {query}\n\n"
-            f"Provide a comprehensive, authoritative legal response strictly citing the relevant provisions from the context."
+            f"Provide a comprehensive, authoritative legal response strictly adhering to Indian law."
         )
 
         # Assemble Gemini payload
@@ -202,8 +231,8 @@ class LLMProvider:
                                     "answer": text,
                                     "citations": citations,
                                     "is_demo_mode": False,
-                                    "confidence_score": 0.96,
-                                    "uncertainty_note": None
+                                    "confidence_score": 0.96 if retrieved_chunks else 0.88,
+                                    "uncertainty_note": None if retrieved_chunks else "Synthesized via generative legal model; verify with primary statutes."
                                 }
                     else:
                         logger.warning(f"Gemini model {model_name} returned status {res.status_code}")

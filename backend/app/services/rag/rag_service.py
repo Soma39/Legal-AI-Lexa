@@ -69,6 +69,17 @@ class LegalRAGService:
     def detect_topic_and_intent(self, query: str) -> Dict[str, str]:
         """Rule-based topic and intent classifier for Indian legal matters."""
         q_lower = query.lower()
+        stripped_q = re.sub(r'[^\w\s]', '', q_lower).strip()
+
+        # Check for greeting or introductory queries
+        greetings = {
+            "hello", "hi", "hey", "hola", "namaste", "greetings", "good morning",
+            "good afternoon", "good evening", "howdy", "who are you", "what can you do",
+            "help", "help me", "how to use", "what are you", "tell me about yourself",
+            "start", "menu", "options", "features"
+        }
+        if stripped_q in greetings or any(stripped_q == g or stripped_q.startswith(g + " ") for g in ["hello", "hi", "hey", "namaste"]) and len(stripped_q.split()) <= 4:
+            return {"topic": "General Law", "intent": "GREETING"}
 
         detected_topic = "General Law"
         max_matches = 0
@@ -142,6 +153,30 @@ class LegalRAGService:
         topic = topic_info["topic"]
         intent = topic_info["intent"]
 
+        # Conversational greeting response
+        if intent == "GREETING":
+            return {
+                "answer": (
+                    "### Welcome to LegalAI Assistant 👋\n\n"
+                    "I am your AI-powered legal assistant specializing in **Indian Jurisprudence, Statutory Provisions, and Legal Procedures**.\n\n"
+                    "#### How I Can Help You:\n"
+                    "- ⚖️ **Cheque Bounce & Banking Disputes:** Notice timeline, bank memo procedures, and court complaints under **Section 138 of the Negotiable Instruments Act**.\n"
+                    "- 🛡️ **Criminal Law & New Sanhitas:** Statutory provisions and transition from IPC/CrPC to **Bharatiya Nyaya Sanhita (BNS)**, **BNSS**, and **BSA**.\n"
+                    "- 🛒 **Consumer Protection & Refunds:** Deficiency in services, product liability, and e-Daakhil filing under the **Consumer Protection Act, 2019**.\n"
+                    "- 🏠 **Property & Tenancy Matters:** Eviction notices under Section 106 TPA, lease registration, and security deposit recovery.\n"
+                    "- 🔒 **Cybercrime & Data Privacy:** Remedies for financial fraud, UPI scams under the **IT Act**, and rights under the **DPDP Act, 2023**.\n"
+                    "- 📝 **Document Drafting:** Automated creation of legally formatted Rental Agreements, NDAs, Legal Notices, and Affidavits.\n\n"
+                    "*Feel free to describe your situation or ask any legal question to begin.*"
+                ),
+                "citations": [],
+                "is_demo_mode": False,
+                "confidence_score": 1.0,
+                "disclaimer": "Educational Disclaimer: LegalAI provides statutory information for research and education. It does not create an advocate-client relationship. Verify with an enrolled advocate.",
+                "topic": "Platform Assistance",
+                "intent": "GREETING",
+                "detected_jurisdiction": jurisdiction
+            }
+
         # Build search query with conversational contextual enrichment
         search_query = query
         if conversation_context and len(query.split()) < 7:
@@ -157,15 +192,23 @@ class LegalRAGService:
         retrieved_chunks = vector_store.search(
             query=search_query,
             top_k=4,
-            min_score=0.06
+            min_score=0.05
         )
 
-        # Fallback search if contextual search returned no chunks
+        # Fallback search 1: direct query search
         if not retrieved_chunks and search_query != query:
             retrieved_chunks = vector_store.search(
                 query=query,
                 top_k=4,
-                min_score=0.06
+                min_score=0.03
+            )
+
+        # Fallback search 2: broad topic search if still empty
+        if not retrieved_chunks and topic != "General Law":
+            retrieved_chunks = vector_store.search(
+                query=topic,
+                top_k=3,
+                min_score=0.02
             )
 
         # Strict hallucination guard: if jurisdiction is outside India or top match is below threshold
