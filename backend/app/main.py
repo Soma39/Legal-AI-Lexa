@@ -15,6 +15,14 @@ async def lifespan(app: FastAPI):
     """Startup and shutdown lifecycle handler."""
     # Ensure database schema is ready
     Base.metadata.create_all(bind=engine)
+    if not str(engine.url).startswith("sqlite"):
+        try:
+            from sqlalchemy import text
+            with engine.connect() as conn:
+                conn.execute(text("ALTER TABLE legal_documents ALTER COLUMN amendment_status TYPE TEXT;"))
+                conn.commit()
+        except Exception:
+            pass
 
     # Automatic initial seed check for production / Render deployments
     try:

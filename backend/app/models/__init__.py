@@ -104,7 +104,7 @@ class LegalDocument(Base):
     jurisdiction = Column(String(100), nullable=False, default="India")
     publication_date = Column(String(50), nullable=True)
     effective_date = Column(String(50), nullable=True)
-    amendment_status = Column(String(100), nullable=True)  # e.g., "Enacted 2023, Replaces IPC 1860"
+    amendment_status = Column(Text, nullable=True)  # e.g., "Current Criminal Law (Came into force on 1st July 2024; repealed and replaced IPC 1860)"
     source_url = Column(String(500), nullable=True)
     file_path = Column(String(500), nullable=True)
     file_size = Column(Integer, default=0)

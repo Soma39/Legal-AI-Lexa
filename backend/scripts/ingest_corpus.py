@@ -25,6 +25,15 @@ logger = logging.getLogger(__name__)
 def init_db():
     logger.info("Initializing database schema...")
     Base.metadata.create_all(bind=engine)
+    if not str(engine.url).startswith("sqlite"):
+        try:
+            from sqlalchemy import text
+            with engine.connect() as conn:
+                conn.execute(text("ALTER TABLE legal_documents ALTER COLUMN amendment_status TYPE TEXT;"))
+                conn.commit()
+                logger.info("Ensured legal_documents.amendment_status is TEXT.")
+        except Exception as e:
+            logger.debug(f"Column migration notice: {e}")
 
 
 def seed_admin_user(db):
