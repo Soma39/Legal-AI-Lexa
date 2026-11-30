@@ -8,6 +8,11 @@ db_url = settings.DATABASE_URL
 if db_url.startswith("postgres://"):
     db_url = db_url.replace("postgres://", "postgresql://", 1)
 
+# Ensure sslmode=require for cloud PostgreSQL (Supabase / Render / Neon)
+if not db_url.startswith("sqlite") and "sslmode" not in db_url:
+    delimiter = "&" if "?" in db_url else "?"
+    db_url = f"{db_url}{delimiter}sslmode=require"
+
 # Handle engine connection arguments
 connect_args = {}
 engine_kwargs = {
